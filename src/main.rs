@@ -23,6 +23,7 @@ use producer::mqtt::mqtt_options::MqttOptions;
 
 const TOPICS: &[&str] = &[
     "sensors/+/temperature",
+    "sensors/+/temperature-status",
     "sensors/+/humidity",
     "sensors/+/light",
     "sensors/+/motion",
@@ -31,6 +32,12 @@ const TOPICS: &[&str] = &[
     "sensors/+/iaq",
     "sensors/+/voc",
     "sensors/+/eco2",
+    "sensors/+/pm1",
+    "sensors/+/pm25",
+    "sensors/+/pm4",
+    "sensors/+/pm10",
+    "sensors/+/voc-index",
+    "sensors/+/nox-index",
     "sensors/+/altitude",
     "sensors/+/co2",
     "sensors/+/level",

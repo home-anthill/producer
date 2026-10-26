@@ -49,8 +49,8 @@ async fn receive_message_via_mqtt() {
     });
     let device_uuid = "246e3256-f0dd-4fcb-82c5-ee20c2267eeb";
     let feature_uuid = "41cb3f47-894c-45e9-90d9-a4d4de903896";
-    let sensor_type = "temperature";
-    let value = 12.23;
+    let sensor_type = "temperature-status";
+    let value = 2;
     let msg_payload_str = format!(
         r#"{{"deviceUuid":"{device_uuid}", "featureUuid":"{feature_uuid}", "timestamp":1777630000, "nonce":"00112233445566778899aabbccddeeff", "signature":"aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899","payload":{{"value":{value}}}}}"#
     );

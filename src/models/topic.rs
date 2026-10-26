@@ -6,12 +6,19 @@ use crate::models::is_valid_uuid;
 
 const KNOWN_FEATURES: &[&str] = &[
     "temperature",
+    "temperature-status",
     "humidity",
     "light",
     "airpressure",
     "iaq",
     "voc",
     "eco2",
+    "pm1",
+    "pm25",
+    "pm4",
+    "pm10",
+    "voc-index",
+    "nox-index",
     "altitude",
     "co2",
     "level",
@@ -64,14 +71,27 @@ impl Topic {
         Ok(Self {
             family: items[0].to_string(),
             device_id: items[1].to_string(),
-            feature_name: items[2].to_string(),
+            // MQTT names use kebab-case; AMQP and HMAC use registered feature names.
+            feature_name: match items[2] {
+                "temperature-status" => "temperatureStatus",
+                "voc-index" => "vocIndex",
+                "nox-index" => "noxIndex",
+                name => name,
+            }
+            .to_string(),
         })
     }
 }
 
 impl fmt::Display for Topic {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "{}/{}/{}", self.family, self.device_id, self.feature_name)
+        let topic_name = match self.feature_name.as_str() {
+            "temperatureStatus" => "temperature-status",
+            "vocIndex" => "voc-index",
+            "noxIndex" => "nox-index",
+            name => name,
+        };
+        write!(f, "{}/{}/{}", self.family, self.device_id, topic_name)
     }
 }
 
@@ -88,6 +108,27 @@ mod tests {
         let topic: Topic = Topic::new(format!("sensors/{}/{}", uuid, sensor_type).as_str()).unwrap();
         let expected = topic.to_string();
         assert_eq!(format!("sensors/{}/{}", uuid, sensor_type), expected);
+    }
+
+    #[test]
+    fn temperature_status_topic_maps_to_registered_feature() {
+        let device = "246e3256-f0dd-4fcb-82c5-ee20c2267eeb";
+        let name = format!("sensors/{device}/temperature-status");
+        let topic = Topic::new(&name).unwrap();
+        assert_eq!(topic.feature_name, "temperatureStatus");
+        assert_eq!(topic.to_string(), name);
+        assert!(Topic::new(&format!("sensors/{device}/temperatureStatus")).is_err());
+    }
+
+    #[test]
+    fn index_topics_preserve_registered_names() {
+        let device = "246e3256-f0dd-4fcb-82c5-ee20c2267eeb";
+        for (suffix, registered) in [("voc-index", "vocIndex"), ("nox-index", "noxIndex")] {
+            let name = format!("sensors/{device}/{suffix}");
+            let topic = Topic::new(&name).unwrap();
+            assert_eq!(topic.feature_name, registered);
+            assert_eq!(topic.to_string(), name);
+        }
     }
 
     #[test]

@@ -35,6 +35,7 @@ fn has_valid_signed_envelope(timestamp: i64, nonce: &str, signature: &str) -> bo
 
 pub fn get_msg_byte(topic: &Topic, payload_str: &str) -> Option<Vec<u8>> {
     match topic.feature_name.as_str() {
+        "temperatureStatus" => message_payload_to_bytes::<payload_trait::TemperatureStatus>(payload_str, topic),
         "temperature" => message_payload_to_bytes::<Temperature>(payload_str, topic),
         "humidity" => message_payload_to_bytes::<Humidity>(payload_str, topic),
         "light" => message_payload_to_bytes::<Light>(payload_str, topic),
@@ -44,6 +45,12 @@ pub fn get_msg_byte(topic: &Topic, payload_str: &str) -> Option<Vec<u8>> {
         "iaq" => message_payload_to_bytes::<Iaq>(payload_str, topic),
         "voc" => message_payload_to_bytes::<Voc>(payload_str, topic),
         "eco2" => message_payload_to_bytes::<Eco2>(payload_str, topic),
+        "pm1" => message_payload_to_bytes::<payload_trait::Pm1>(payload_str, topic),
+        "pm25" => message_payload_to_bytes::<payload_trait::Pm25>(payload_str, topic),
+        "pm4" => message_payload_to_bytes::<payload_trait::Pm4>(payload_str, topic),
+        "pm10" => message_payload_to_bytes::<payload_trait::Pm10>(payload_str, topic),
+        "vocIndex" => message_payload_to_bytes::<payload_trait::VocIndex>(payload_str, topic),
+        "noxIndex" => message_payload_to_bytes::<payload_trait::NoxIndex>(payload_str, topic),
         "altitude" => message_payload_to_bytes::<Altitude>(payload_str, topic),
         "co2" => message_payload_to_bytes::<Co2>(payload_str, topic),
         "level" => message_payload_to_bytes::<Level>(payload_str, topic),
@@ -139,12 +146,18 @@ mod tests {
             "iaq",
             "voc",
             "eco2",
+            "pm1",
+            "pm25",
+            "pm4",
+            "pm10",
+            "voc-index",
+            "nox-index",
             "altitude",
             "ph",
             "co2",
         ];
         const INT_SENSORS: &[&str] = &["motion", "airquality", "level"];
-        const VALUE_FLOAT: f64 = 12.0;
+        const VALUE_FLOAT: f64 = 12.25;
         const VALUE_INT: i64 = 1;
 
         for sensor_type in FLOAT_SENSORS {
@@ -306,5 +319,26 @@ mod tests {
         .to_string();
 
         assert!(get_msg_byte(&topic, value.as_str()).is_none());
+    }
+
+    #[test]
+    fn temperature_status_preserves_signed_integer_and_float_json() {
+        let device = "246e3256-f0dd-4fcb-82c5-ee20c2267eeb";
+        let feature = "41cb3f47-894c-45e9-90d9-a4d4de903896";
+        let topic = Topic::new(&format!("sensors/{device}/temperature-status")).unwrap();
+        for code in 0..=5 {
+            for input in [
+                get_expected_json_string(device, feature, code, &topic),
+                get_expected_json_string(device, feature, code as f64, &topic),
+            ] {
+                let output = get_msg_byte(&topic, &input).unwrap();
+                assert_eq!(String::from_utf8(output).unwrap(), input);
+            }
+        }
+        for value in [json!(-1), json!(6), json!(1.5), json!(true), json!("2"), json!(null)] {
+            let input = get_expected_json_string(device, feature, value, &topic);
+            assert!(get_msg_byte(&topic, &input).is_none());
+        }
+        assert!(Topic::new(&format!("sensors/{device}/humidity-status")).is_err());
     }
 }

@@ -8,7 +8,7 @@
 - Subscribe to and forward signed `iaq`, `voc`, and `eco2` telemetry as floats; preserve the legacy categorical `airquality` path.
 - Added `mode` sensor feature for thermostat
 - Added `temperatureStatus` sensor feature
-- Subscribe to PM and gas-index telemetry, map kebab-case index topics to signed feature names, and forward finite float payloads.
+- Retry MQTT subscription recovery and bound AMQP setup, publish, and recovery waits.
 
 ### Tests
 

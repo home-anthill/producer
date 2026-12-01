@@ -1,4 +1,4 @@
-use std::pin::Pin;
+use std::{pin::Pin, time::Duration};
 
 use futures::stream::StreamExt;
 use paho_mqtt::{AsyncClient, AsyncReceiver, ConnectOptions, Message, ServerResponse};
@@ -30,6 +30,10 @@ impl MqttClient {
         Ok(())
     }
 
+    pub fn is_connected(&self) -> bool {
+        self.client.is_connected()
+    }
+
     pub async fn reconnect(&self) -> paho_mqtt::Result<ServerResponse> {
         info!(target: "app", "reconnect - Reconnecting to the MQTT server...");
         self.client.reconnect().await
@@ -40,7 +44,13 @@ impl MqttClient {
         info!(target: "app", "subscribe - Subscribing to the topics: {:?}", topics);
         let qos = vec![1; topics.len()];
         match self.client.subscribe_many(&topics, &qos).await {
-            Ok(_) => {
+            Ok(response) => {
+                if !response
+                    .subscribe_many_response()
+                    .is_some_and(|codes| codes.len() == topics.len() && codes.iter().all(|code| (0..=2).contains(code)))
+                {
+                    return Err(paho_mqtt::Error::General("MQTT broker did not grant all subscriptions"));
+                }
                 info!(target: "app", "subscribe - Subscription to the topics completed");
                 Ok(())
             }
@@ -52,7 +62,13 @@ impl MqttClient {
     }
 
     pub async fn get_next_message(&mut self) -> Option<Option<Message>> {
-        self.message_stream.next().await
+        loop {
+            match tokio::time::timeout(Duration::from_secs(5), self.message_stream.next()).await {
+                Ok(message) => return message,
+                Err(_) if !self.is_connected() => return Some(None),
+                Err(_) => {}
+            }
+        }
     }
 
     pub async fn disconnect(&mut self) -> paho_mqtt::Result<ServerResponse> {

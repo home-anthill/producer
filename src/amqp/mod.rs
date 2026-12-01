@@ -228,8 +228,12 @@ impl AmqpClient {
         match self.publish_message_once(amqp_queue_name, msg_byte).await {
             Ok(()) => Ok(()),
             Err(err) => {
-                error!(target: "app", "publish_message - publish failed, reconnecting and retrying once. Err = {:?}", err);
-                self.reconnect(false).await?;
+                if matches!(err, AmqpError::ErrorButRecovered(_)) && self.is_connected(false) {
+                    info!(target: "app", "AMQP publisher recovered, retrying publish once");
+                } else {
+                    error!(target: "app", "AMQP publish failed, rebuilding connection: {err:?}");
+                    self.reconnect(false).await?;
+                }
                 self.publish_message_once(amqp_queue_name, msg_byte).await
             }
         }

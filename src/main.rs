@@ -13,6 +13,8 @@ const MAX_BACKOFF_SECS: u64 = 300;
 /// Kubernetes will then restart the pod with its own backoff policy.
 const MAX_RECONNECT_DURATION_SECS: u64 = 600;
 
+const AMQP_TIMEOUT: Duration = Duration::from_secs(60);
+
 use producer::amqp::AmqpClient;
 use producer::config::{Env, init};
 use producer::errors::message_error::MessageError;
@@ -58,7 +60,11 @@ async fn main() -> anyhow::Result<()> {
         env.amqp_queue_name.clone(),
         env.amqp_hmac_secret.clone(),
     );
-    amqp_client.connect(false).await.context("RabbitMQ: cannot connect")?;
+    // adds deadline to AMQP connect
+    tokio::time::timeout(AMQP_TIMEOUT, amqp_client.connect(false))
+        .await
+        .context("RabbitMQ: setup timed out")?
+        .context("RabbitMQ: cannot connect")?;
 
     // 3. Init MQTT
     info!(target: "app", "Initializing MQTT...");
@@ -70,7 +76,15 @@ async fn main() -> anyhow::Result<()> {
     let start = Instant::now();
     let mut backoff = Duration::from_secs(INITIAL_BACKOFF_SECS);
     loop {
-        match mqtt_client.connect().await {
+        // Retry failed subscriptions without reconnecting if MQTT is still connected.
+        let result = async {
+            if !mqtt_client.is_connected() {
+                mqtt_client.connect().await?;
+            }
+            mqtt_client.subscribe(TOPICS).await
+        }
+        .await;
+        match result {
             Ok(()) => break,
             Err(err) => {
                 let elapsed = start.elapsed().as_secs();
@@ -79,33 +93,44 @@ async fn main() -> anyhow::Result<()> {
                     return Err(anyhow::anyhow!("MQTT: connection timed out after {elapsed} seconds"));
                 }
                 let secs = backoff.as_secs();
-                error!(target: "app", "MQTT connection error, retrying in {secs} seconds: {err:?}");
+                error!(target: "app", "MQTT setup error, retrying in {secs} seconds: {err:?}");
                 tokio::time::sleep(backoff).await;
                 backoff = cmp::min(backoff * 2, Duration::from_secs(MAX_BACKOFF_SECS));
             }
         }
     }
-    mqtt_client
-        .subscribe(TOPICS)
-        .await
-        .context("MQTT: cannot subscribe to topics")?;
 
     // 4. Wait for incoming MQTT messages
     info!(target: "app", "Waiting for incoming MQTT messages");
     while let Some(msg_opt) = mqtt_client.get_next_message().await {
-        if let Err(err) = process_mqtt_message(
-            msg_opt.as_ref(),
-            &mut mqtt_client,
-            &mut amqp_client,
-            &env.amqp_queue_name,
-            TOPICS,
+        // Use separate deadlines for RabbitMQ publish and MQTT reconnect.
+        // Exit on timeout so Kubernetes can restart the producer.
+        let timeout = if msg_opt.is_some() {
+            AMQP_TIMEOUT
+        } else {
+            Duration::from_secs(MAX_RECONNECT_DURATION_SECS)
+        };
+        let result = tokio::time::timeout(
+            timeout,
+            process_mqtt_message(
+                msg_opt.as_ref(),
+                &mut mqtt_client,
+                &mut amqp_client,
+                &env.amqp_queue_name,
+                TOPICS,
+            ),
         )
         .await
-        {
+        .context(if msg_opt.is_some() {
+            "RabbitMQ: publish or recovery timed out"
+        } else {
+            "MQTT: recovery timed out"
+        })?;
+        if let Err(err) = result {
             error!(target: "app", "listen_for_messages - failed to process MQTT message: {err:?}");
         }
     }
-    Ok(())
+    anyhow::bail!("MQTT: receive stream ended unexpectedly")
 }
 
 async fn process_mqtt_message(
@@ -125,25 +150,27 @@ async fn process_mqtt_message(
     } else {
         // msg_opt="None" means we were disconnected. Try to reconnect...
         error!(target: "app", "listen_for_messages - Lost connection. Attempting reconnect...");
-        let start = Instant::now();
         let mut backoff = Duration::from_secs(INITIAL_BACKOFF_SECS);
-        while let Err(err) = mqtt_client.reconnect().await {
-            let elapsed = start.elapsed().as_secs();
-            if start.elapsed() > Duration::from_secs(MAX_RECONNECT_DURATION_SECS) {
-                error!(target: "app", "listen_for_messages - Reconnection failed after {elapsed} seconds, giving up");
-                return Err(anyhow::anyhow!("MQTT: reconnect timed out after {elapsed} seconds"));
+        loop {
+            let result = async {
+                if !mqtt_client.is_connected() {
+                    mqtt_client.reconnect().await?;
+                }
+                mqtt_client.subscribe(topics).await
             }
-            let secs = backoff.as_secs();
-            error!(target: "app", "listen_for_messages - Error reconnecting: {err:?}, retrying in {secs} seconds...");
+            .await;
+            match result {
+                Ok(()) => {
+                    info!(target: "app", "MQTT connection and subscriptions restored");
+                    return Ok(());
+                }
+                Err(err) => {
+                    error!(target: "app", "MQTT recovery failed: {err:?}, retrying in {} seconds", backoff.as_secs())
+                }
+            }
             tokio::time::sleep(backoff).await;
             backoff = cmp::min(backoff * 2, Duration::from_secs(MAX_BACKOFF_SECS));
         }
-        // Re-subscribe to topics after reconnection, as the broker may have
-        // discarded the session (e.g. session expiry or clean_session mismatch).
-        if let Err(err) = mqtt_client.subscribe(topics).await {
-            error!(target: "app", "listen_for_messages - Failed to re-subscribe after reconnect: {err:?}");
-        }
-        Ok(())
     }
 }
 

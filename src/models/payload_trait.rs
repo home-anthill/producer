@@ -24,9 +24,9 @@ fn deserialize_status<'de, D: Deserializer<'de>>(d: D) -> Result<serde_json::Num
     let value = serde_json::Number::deserialize(d)?;
     if !value
         .as_f64()
-        .is_some_and(|v| v.fract() == 0.0 && (0.0..=5.0).contains(&v))
+        .is_some_and(|v| v.fract() == 0.0 && (0.0..=7.0).contains(&v))
     {
-        return Err(serde::de::Error::custom("status must be an integer from 0 to 5"));
+        return Err(serde::de::Error::custom("status must be an integer from 0 to 7"));
     }
     Ok(value)
 }

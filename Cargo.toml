@@ -19,18 +19,18 @@ opt-level = 3
 panic = "abort"
 
 [dependencies]
-lapin = { version = "4.12.3" }
+lapin = { version = "4.13.0" }
 tokio = { version = "^1.54.1", features = ["full"] }
 paho-mqtt = "0.14.0"
 futures = "^0.3.34"
 hmac = "^0.13.0"
 sha2 = "^0.11.1"
 hex = "^0.4.3"
-zeroize = { version = "^1.9.1", features = ["serde"] }
-uuid = { version = "^1.29.0", features = ["v4", "fast-rng"] }
+zeroize = { version = "^1.9.2", features = ["serde"] }
+uuid = { version = "^1.29.3", features = ["v4", "fast-rng"] }
 # error handling
 thiserror = "2.0.21"
-anyhow = "1.0.104"
+anyhow = "1.0.105"
 # logger
 tracing = "^0.1.44"
 tracing-subscriber = { version = "^0.3.23", features = ["env-filter"] }

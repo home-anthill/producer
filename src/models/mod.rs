@@ -326,7 +326,7 @@ mod tests {
         let device = "246e3256-f0dd-4fcb-82c5-ee20c2267eeb";
         let feature = "41cb3f47-894c-45e9-90d9-a4d4de903896";
         let topic = Topic::new(&format!("sensors/{device}/temperature-status")).unwrap();
-        for code in 0..=5 {
+        for code in 0..=7 {
             for input in [
                 get_expected_json_string(device, feature, code, &topic),
                 get_expected_json_string(device, feature, code as f64, &topic),
@@ -335,7 +335,7 @@ mod tests {
                 assert_eq!(String::from_utf8(output).unwrap(), input);
             }
         }
-        for value in [json!(-1), json!(6), json!(1.5), json!(true), json!("2"), json!(null)] {
+        for value in [json!(-1), json!(8), json!(1.5), json!(true), json!("2"), json!(null)] {
             let input = get_expected_json_string(device, feature, value, &topic);
             assert!(get_msg_byte(&topic, &input).is_none());
         }
